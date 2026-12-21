@@ -1,5 +1,5 @@
 *outline.txt*
-                              For NVIM v0.7.0    Last change: 2026 November 15
+                              For NVIM v0.7.0    Last change: 2026 December 21
 
 ==============================================================================
 Table of Contents                                  *outline-table-of-contents*
@@ -764,8 +764,10 @@ Outline.nvim provides the following public API for use in lua.
     This is automatically called on events
     `outline_items.auto_update_events.refresh` from config.
 - **get_breadcrumb(opts)**
-    Return a string concatenated from hovered symbols hierarchy representing code
-    location.
+    Return the symbol path for the current code location. This returns `nil` when
+    the current tab has no outline yet, or an empty string when no symbol matches.
+    The last path can remain available after closing the outline; use `is_open()`
+    if it should only be shown while the outline is open.
     Optional opts table fields:
     - depth (nil): Maximum depth of the last symbol included. First item has depth 1.
         Set to 0 or nil to include all
@@ -864,6 +866,29 @@ to achieve it.
 
 Code snippets in this section are to be placed in `.setup({ <HERE> })` directly
 unless specified otherwise.
+
+
+BREADCRUMBS IN THE WINBAR ~
+
+With Neovim 0.8 or later, add this to your Lua config after calling
+`require('outline').setup(...)`, not inside the setup table:
+
+>lua
+    local outline = require('outline')
+
+    function _G.OutlineWinbar()
+      if not outline.is_open() then
+        return ''
+      end
+      return outline.get_breadcrumb({ sep = ' > ' }) or ''
+    end
+
+    vim.o.winbar = '%{v:lua.OutlineWinbar()}'
+<
+
+Open the sidebar with `:OutlineOpen!` to keep focus in the code window. Move
+the cursor through a buffer with a supported provider to see the symbol path.
+The recipe shows an empty winbar when the sidebar is closed.
 
 
 MOUSE SUPPORT ~
