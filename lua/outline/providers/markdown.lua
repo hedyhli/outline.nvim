@@ -32,6 +32,38 @@ function M.supports_buffer(bufnr, config)
   return ft == 'markdown'
 end
 
+-- Returns the marker of a fenced code block if one opens on this line.
+---@param line string
+---@return string?
+local function opening_fence(line)
+  local fence, info = string.match(line, '^ ? ? ?(```+)(.*)$')
+  if fence then
+    -- Otherwise it is inline code, like ```this```
+    return not string.find(info, '`', 1, true) and fence or nil
+  end
+  return string.match(line, '^ ? ? ?(~~~+)')
+end
+
+-- The closing marker uses the same character and is at least as long.
+---@param line string
+---@param fence string
+---@return boolean
+local function closes_fence(line, fence)
+  local marker = string.match(line, '^%s*(' .. string.sub(fence, 1, 1) .. '+)%s*$')
+  return marker ~= nil and #marker >= #fence
+end
+
+-- Whether a list item, quote, table row or HTML block starts on this line. A
+-- line of dashes below one of these is a horizontal rule, not a heading.
+---@param line string
+---@return boolean
+local function starts_other_block(line)
+  return string.find(line, '^%s*[-*+]%s') ~= nil
+    or string.find(line, '^%s*%d+[.)]%s') ~= nil
+    or string.find(line, '^%s*[>|]') ~= nil
+    or string.find(line, '^%s*</?%a[^>]*>%s*$') ~= nil
+end
+
 -- Parses markdown files and returns a table of SymbolInformation[] which is
 -- used by the plugin to show the outline.
 ---@return outline.ProviderSymbol[]
@@ -39,7 +71,9 @@ function M.handle_markdown()
   local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
   local level_symbols = { { children = {} } }
   local max_level = 1
-  local is_inside_code_block = false
+  local fence = nil ---@type string?
+  local is_inside_comment = false
+  local is_inside_other_block = false
 
   -- Skip YAML frontmatter
   local start_line = 1
@@ -57,18 +91,36 @@ function M.handle_markdown()
       goto nextline
     end
 
-    if string.find(value, '^```') then
-      is_inside_code_block = not is_inside_code_block
+    if fence then
+      if closes_fence(value, fence) then
+        fence = nil
+      end
+      goto nextline
     end
-    if is_inside_code_block then
+
+    if not is_inside_comment then
+      is_inside_comment = string.find(value, '^ ? ? ?<!%-%-') ~= nil
+    end
+    if is_inside_comment then
+      is_inside_comment = not string.find(value, '-->', 1, true)
+      goto nextline
+    end
+
+    fence = opening_fence(value)
+    if fence then
+      is_inside_other_block = false
       goto nextline
     end
 
     local next_value = lines[line + 1]
-    local is_emtpy_line = #value:gsub('^%s*(.-)%s*$', '%1') == 0
+    local is_empty_or_rule = string.find(value, '^[-=*_%s]*$') ~= nil
 
-    local header, title = string.match(value, '^(#+)%s+(.+)$')
-    if not header and next_value and not is_emtpy_line then
+    local header, title = string.match(value, '^ ? ? ?(#+)%s+(.+)$')
+    if header or is_empty_or_rule then
+      is_inside_other_block = false
+    elseif starts_other_block(value) then
+      is_inside_other_block = true
+    elseif next_value and not is_inside_other_block then
       if string.match(next_value, '^=+%s*$') then
         header = '#'
         title = value
